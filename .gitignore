@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Gizli anahtarlar
+.env
+.env.*
+
+# Veri, shard ve model checkpoint'leri (HF Hub / Drive'da tutulur)
+data/
+checkpoints/
+runs/
+wandb/
+*.pt
+*.pt.tmp
+*.bin
+*.bin.tmp
+tokenizer/*.json
+!tokenizer/tokenizer.json
+tokenizer/*.model
+tokenizer/*.vocab
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

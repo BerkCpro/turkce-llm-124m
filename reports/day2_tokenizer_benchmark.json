@@ -1,0 +1,370 @@
+{
+  "tokenizer_path": "tokenizer\\tokenizer.json",
+  "target_mb": 100.0,
+  "train_elapsed_sec": 29.91,
+  "tokenizer_config": {
+    "vocab_size": 32768,
+    "min_frequency": 2,
+    "pretokenizer_regex": " ?\\p{L}+| ?\\p{N}| ?[^\\s\\p{L}\\p{N}]+|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+    "individual_digits": true,
+    "special_tokens": [
+      "<|pad|>",
+      "<|bos|>",
+      "<|eos|>",
+      "<|unk|>",
+      "<|system|>",
+      "<|user|>",
+      "<|assistant|>",
+      "<|end|>",
+      "<tool>",
+      "</tool>",
+      "<result>",
+      "</result>"
+    ]
+  },
+  "streaming_stats": {
+    "fineweb2_tr": {
+      "dataset_id": "HuggingFaceFW/fineweb-2",
+      "config_name": "tur_Latn",
+      "seen_docs": 21234,
+      "rejected_or_dup_docs": 53,
+      "eval_docs": 300,
+      "train_docs": 20881,
+      "train_mb": 88.0,
+      "elapsed_sec": 81.69,
+      "cached": false
+    },
+    "wikipedia_tr": {
+      "dataset_id": "wikimedia/wikipedia",
+      "config_name": "20231101.tr",
+      "seen_docs": 1956,
+      "rejected_or_dup_docs": 179,
+      "eval_docs": 300,
+      "train_docs": 1477,
+      "train_mb": 12.0,
+      "elapsed_sec": 15.58,
+      "cached": false
+    }
+  },
+  "verification": {
+    "vocab_size": 32768,
+    "all_specials_atomic": true,
+    "special_token_ids": {
+      "<|pad|>": 0,
+      "<|bos|>": 1,
+      "<|eos|>": 2,
+      "<|unk|>": 3,
+      "<|system|>": 4,
+      "<|user|>": 5,
+      "<|assistant|>": 6,
+      "<|end|>": 7,
+      "<tool>": 8,
+      "</tool>": 9,
+      "<result>": 10,
+      "</result>": 11
+    },
+    "tool_format_roundtrip": true,
+    "doc_roundtrip_checked": 50,
+    "doc_roundtrip_mismatches": 0,
+    "nfd_equals_nfc_ids": true
+  },
+  "benchmark": {
+    "by_source": {
+      "fineweb2_tr": {
+        "custom_tr_bpe_32k": {
+          "docs": 300,
+          "words": 137178,
+          "chars": 1032277,
+          "tokens": 238383,
+          "tokens_per_word": 1.7378,
+          "chars_per_token": 4.3303,
+          "words_per_1024_ctx": 589.3,
+          "vocab_size": 32768
+        },
+        "gpt2_r50k_base": {
+          "docs": 300,
+          "words": 137178,
+          "chars": 1032277,
+          "tokens": 495482,
+          "tokens_per_word": 3.612,
+          "chars_per_token": 2.0834,
+          "words_per_1024_ctx": 283.5,
+          "vocab_size": 50257
+        },
+        "gpt4_cl100k_base": {
+          "docs": 300,
+          "words": 137178,
+          "chars": 1032277,
+          "tokens": 392700,
+          "tokens_per_word": 2.8627,
+          "chars_per_token": 2.6287,
+          "words_per_1024_ctx": 357.7,
+          "vocab_size": 100277
+        },
+        "gpt4o_o200k_base": {
+          "docs": 300,
+          "words": 137178,
+          "chars": 1032277,
+          "tokens": 298725,
+          "tokens_per_word": 2.1776,
+          "chars_per_token": 3.4556,
+          "words_per_1024_ctx": 470.2,
+          "vocab_size": 200019
+        }
+      },
+      "wikipedia_tr": {
+        "custom_tr_bpe_32k": {
+          "docs": 300,
+          "words": 518885,
+          "chars": 3997179,
+          "tokens": 946143,
+          "tokens_per_word": 1.8234,
+          "chars_per_token": 4.2247,
+          "words_per_1024_ctx": 561.6,
+          "vocab_size": 32768
+        },
+        "gpt2_r50k_base": {
+          "docs": 300,
+          "words": 518885,
+          "chars": 3997179,
+          "tokens": 1949142,
+          "tokens_per_word": 3.7564,
+          "chars_per_token": 2.0507,
+          "words_per_1024_ctx": 272.6,
+          "vocab_size": 50257
+        },
+        "gpt4_cl100k_base": {
+          "docs": 300,
+          "words": 518885,
+          "chars": 3997179,
+          "tokens": 1566633,
+          "tokens_per_word": 3.0192,
+          "chars_per_token": 2.5514,
+          "words_per_1024_ctx": 339.2,
+          "vocab_size": 100277
+        },
+        "gpt4o_o200k_base": {
+          "docs": 300,
+          "words": 518885,
+          "chars": 3997179,
+          "tokens": 1194262,
+          "tokens_per_word": 2.3016,
+          "chars_per_token": 3.347,
+          "words_per_1024_ctx": 444.9,
+          "vocab_size": 200019
+        }
+      }
+    },
+    "weighted_mix": {
+      "custom_tr_bpe_32k": {
+        "vocab_size": 32768,
+        "weighted_tokens_per_word": 1.7481,
+        "weighted_chars_per_token": 4.3176,
+        "weighted_words_per_1024_ctx": 585.8,
+        "embedding_params_M_at_d768": 25.17,
+        "vs_gpt2_token_reduction_pct": 51.83
+      },
+      "gpt2_r50k_base": {
+        "vocab_size": 50257,
+        "weighted_tokens_per_word": 3.6293,
+        "weighted_chars_per_token": 2.0795,
+        "weighted_words_per_1024_ctx": 282.1,
+        "embedding_params_M_at_d768": 38.6,
+        "vs_gpt2_token_reduction_pct": 0.0
+      },
+      "gpt4_cl100k_base": {
+        "vocab_size": 100277,
+        "weighted_tokens_per_word": 2.8815,
+        "weighted_chars_per_token": 2.6194,
+        "weighted_words_per_1024_ctx": 355.4,
+        "embedding_params_M_at_d768": 77.01,
+        "vs_gpt2_token_reduction_pct": 20.6
+      },
+      "gpt4o_o200k_base": {
+        "vocab_size": 200019,
+        "weighted_tokens_per_word": 2.1925,
+        "weighted_chars_per_token": 3.4426,
+        "weighted_words_per_1024_ctx": 467.1,
+        "embedding_params_M_at_d768": 153.61,
+        "vs_gpt2_token_reduction_pct": 39.59
+      }
+    },
+    "probe_sentences": [
+      {
+        "text": "Türkiye'nin en önemli doğal güzelliklerinden biri olan Kapadokya, her yıl milyonlarca turisti ağırlamaktadır.",
+        "words": 13,
+        "custom_tr_bpe_32k_tokens": 20,
+        "custom_tr_bpe_32k_pieces": [
+          "Türkiye",
+          "'",
+          "nin",
+          " en",
+          " önemli",
+          " doğal",
+          " güzellik",
+          "lerinden",
+          " biri",
+          " olan",
+          " Kapadokya",
+          ",",
+          " her",
+          " yıl",
+          " milyonlarca",
+          " tur",
+          "isti",
+          " ağır",
+          "lamaktadır",
+          "."
+        ],
+        "gpt2_r50k_base_tokens": 56,
+        "gpt4_cl100k_base_tokens": 42,
+        "gpt4o_o200k_base_tokens": 27
+      },
+      {
+        "text": "İstanbul'daki öğrencilerimizden aldığımız geri bildirimlerle eğitim programımızı yeniden yapılandırıyoruz.",
+        "words": 9,
+        "custom_tr_bpe_32k_tokens": 16,
+        "custom_tr_bpe_32k_pieces": [
+          "İstanbul",
+          "'",
+          "daki",
+          " öğrenciler",
+          "imizden",
+          " aldığımız",
+          " geri",
+          " bildirim",
+          "lerle",
+          " eğitim",
+          " program",
+          "ımızı",
+          " yeniden",
+          " yapılandır",
+          "ıyoruz",
+          "."
+        ],
+        "gpt2_r50k_base_tokens": 53,
+        "gpt4_cl100k_base_tokens": 38,
+        "gpt4o_o200k_base_tokens": 23
+      },
+      {
+        "text": "Çekoslovakyalılaştıramadıklarımızdan mısınız, yoksa bu kavramı hiç duymadınız mı?",
+        "words": 8,
+        "custom_tr_bpe_32k_tokens": 18,
+        "custom_tr_bpe_32k_pieces": [
+          "Çek",
+          "oslov",
+          "ak",
+          "yal",
+          "ılaştır",
+          "amadık",
+          "larımızdan",
+          " mısınız",
+          ",",
+          " yoksa",
+          " bu",
+          " kavramı",
+          " hiç",
+          " duy",
+          "mad",
+          "ınız",
+          " mı",
+          "?"
+        ],
+        "gpt2_r50k_base_tokens": 49,
+        "gpt4_cl100k_base_tokens": 38,
+        "gpt4o_o200k_base_tokens": 32
+      },
+      {
+        "text": "Muvaffakiyetsizleştiricileştiriveremeyebileceklerimizdenmişsinizcesine konuşuyor.",
+        "words": 2,
+        "custom_tr_bpe_32k_tokens": 18,
+        "custom_tr_bpe_32k_pieces": [
+          "M",
+          "uv",
+          "af",
+          "fak",
+          "iyet",
+          "siz",
+          "leştir",
+          "icil",
+          "eştir",
+          "iver",
+          "emey",
+          "ebilecek",
+          "lerimizden",
+          "miş",
+          "siniz",
+          "cesine",
+          " konuşuyor",
+          "."
+        ],
+        "gpt2_r50k_base_tokens": 40,
+        "gpt4_cl100k_base_tokens": 33,
+        "gpt4o_o200k_base_tokens": 27
+      },
+      {
+        "text": "47 ile 89'u topla ve sonucu kontrol et: 47 + 89 = 136.",
+        "words": 13,
+        "custom_tr_bpe_32k_tokens": 23,
+        "custom_tr_bpe_32k_pieces": [
+          "4",
+          "7",
+          " ile",
+          " 8",
+          "9",
+          "'",
+          "u",
+          " topla",
+          " ve",
+          " sonucu",
+          " kontrol",
+          " et",
+          ":",
+          " 4",
+          "7",
+          " +",
+          " 8",
+          "9",
+          " =",
+          " 1",
+          "3",
+          "6",
+          "."
+        ],
+        "gpt2_r50k_base_tokens": 24,
+        "gpt4_cl100k_base_tokens": 23,
+        "gpt4o_o200k_base_tokens": 21
+      },
+      {
+        "text": "Yapay zekâ modelleri, büyük ölçekli metin verilerinden istatistiksel örüntüler öğrenerek dil üretir.",
+        "words": 12,
+        "custom_tr_bpe_32k_tokens": 20,
+        "custom_tr_bpe_32k_pieces": [
+          "Yap",
+          "ay",
+          " zekâ",
+          " modelleri",
+          ",",
+          " büyük",
+          " ölçekli",
+          " metin",
+          " ver",
+          "ilerinden",
+          " istatistik",
+          "sel",
+          " ör",
+          "üntü",
+          "ler",
+          " öğren",
+          "erek",
+          " dil",
+          " üretir",
+          "."
+        ],
+        "gpt2_r50k_base_tokens": 51,
+        "gpt4_cl100k_base_tokens": 40,
+        "gpt4o_o200k_base_tokens": 30
+      }
+    ]
+  }
+}

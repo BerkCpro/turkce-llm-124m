@@ -1,0 +1,32 @@
+{
+  "target_total_tokens": 3000000000,
+  "sources": {
+    "fineweb2_tr": {
+      "dataset_id": "HuggingFaceFW/fineweb-2",
+      "config_name": "tur_Latn",
+      "split": "train",
+      "text_column": "text",
+      "target_weight": 0.88,
+      "min_chars": 200,
+      "min_words": 30
+    },
+    "wikipedia_tr": {
+      "dataset_id": "wikimedia/wikipedia",
+      "config_name": "20231101.tr",
+      "split": "train",
+      "text_column": "text",
+      "target_weight": 0.12,
+      "min_chars": 300,
+      "min_words": 45,
+      "filter_disambiguation": true
+    }
+  },
+  "cleaning": {
+    "max_chars": 200000,
+    "min_alpha_ratio": 0.65,
+    "min_turkish_latin_ratio": 0.85,
+    "max_duplicate_line_ratio": 0.35,
+    "max_digit_ratio": 0.25,
+    "dedup_paragraph_min_chars": 80
+  }
+}
