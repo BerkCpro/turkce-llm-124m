@@ -91,7 +91,7 @@ def save_checkpoint(
         old.unlink(missing_ok=True)
 
     if hf_repo_id:
-        push_checkpoint_to_hf(ckpt_path, hf_repo_id, log_file=log_file)
+        push_checkpoint_to_hf(ckpt_path, hf_repo_id, log_file=log_file, keep_last_n=keep_last_n)
 
     return ckpt_path
 
@@ -116,8 +116,13 @@ def load_checkpoint(
     return payload
 
 
-def push_checkpoint_to_hf(ckpt_path: Path, repo_id: str, log_file: Optional[Path] = None) -> None:
-    """Opsiyonel: Colab 2 hesap geçişi için son checkpoint'i ve metrics.jsonl'i HF Hub private repo'ya iter."""
+def push_checkpoint_to_hf(
+    ckpt_path: Path,
+    repo_id: str,
+    log_file: Optional[Path] = None,
+    keep_last_n: int = 2,
+) -> None:
+    """Opsiyonel: Son checkpoint + metrics.jsonl'i HF Hub private repo'ya iter ve eskileri temizler."""
     token = (os.environ.get("HF_TOKEN") or "").strip()
     if not token:
         print("[Uyarı] HF_TOKEN ayarlı değil; checkpoint HF Hub'a yüklenmedi.", flush=True)
@@ -141,5 +146,16 @@ def push_checkpoint_to_hf(ckpt_path: Path, repo_id: str, log_file: Optional[Path
                 repo_type="model",
             )
         print(f"  [HF] Checkpoint yüklendi: {repo_id}/checkpoints/{ckpt_path.name}", flush=True)
+
+        # Yeni checkpoint başarıyla yüklendikten SONRA HF'deki eski checkpoint'leri buda
+        if keep_last_n > 0:
+            files = api.list_repo_files(repo_id=repo_id, repo_type="model")
+            remote_ckpts = sorted(
+                f for f in files if f.startswith("checkpoints/ckpt_step_") and f.endswith(".pt")
+            )
+            while len(remote_ckpts) > keep_last_n:
+                old_remote = remote_ckpts.pop(0)
+                api.delete_file(path_in_repo=old_remote, repo_id=repo_id, repo_type="model")
+                print(f"  [HF] Eski checkpoint silindi: {old_remote}", flush=True)
     except Exception as exc:
         print(f"  [HF Uyarı] Checkpoint yüklenemedi: {exc}", flush=True)
