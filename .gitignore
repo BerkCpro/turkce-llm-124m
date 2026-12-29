@@ -5,9 +5,10 @@ __pycache__/
 .venv/
 venv/
 
-# Gizli anahtarlar
+# Gizli anahtarlar ve yerel ajan notları
 .env
 .env.*
+AGENTS.md
 
 # Veri, shard ve model checkpoint'leri (HF Hub / Drive'da tutulur)
 data/
