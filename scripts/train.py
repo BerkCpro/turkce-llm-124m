@@ -186,9 +186,15 @@ def main() -> None:
     if device.type == "cpu" and dtype_str in ("bf16", "fp16"):
         print(f"[Bilgi] CPU üzerinde {dtype_str} yerine fp32 kullanılıyor.", flush=True)
         dtype_str = "fp32"
-    if device.type == "cuda" and dtype_str == "bf16" and not torch.cuda.is_bf16_supported():
-        print("[Bilgi] Bu GPU bf16 desteklemiyor (ör. T4); fp16 + GradScaler'a geçiliyor.", flush=True)
-        dtype_str = "fp16"
+    if device.type == "cuda" and dtype_str == "bf16":
+        major, _ = torch.cuda.get_device_capability(device)
+        if not torch.cuda.is_bf16_supported() or major < 8:
+            print(
+                f"[Bilgi] Bu GPU (sm_{major}x) donanımsal bf16 desteklemiyor (ör. T4); "
+                f"yazılım emülasyonu yerine fp16 + GradScaler'a geçiliyor.",
+                flush=True,
+            )
+            dtype_str = "fp16"
 
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": None}[dtype_str]
     use_scaler = device.type == "cuda" and dtype_str == "fp16"
