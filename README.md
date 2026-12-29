@@ -38,6 +38,7 @@ Hedef toplam: **~3B Türkçe token** (Chinchilla optimal ~2.5B, 124M parametre i
 - `configs/`: Model, eğitim, veri, tokenizer ve shard konfigürasyonları
 - `src/`: `TurkishGPT` (`model.py`), resumable `ShardDataLoader` (`data.py`), atomik checkpoint yönetimi (`checkpoint.py`)
 - `scripts/`: Veri testi, tokenizer eğitimi, `uint16` shard üretimi, HF Hub yükleme, pretraining ve doğrulama scriptleri
+- `notebooks/`: Colab CPU shard üretimi (`01_build_shards_cpu.ipynb`) ve T4 debug / A100 pretraining (`02_pretrain_colab.ipynb`)
 - `tokenizer/tokenizer.json`: Eğitilmiş custom Türkçe BPE tokenizer
 - `reports/`: Tokenizer benchmark çıktıları
 
