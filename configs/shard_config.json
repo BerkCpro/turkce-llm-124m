@@ -7,7 +7,7 @@
   "target_train_tokens": 3000000000,
   "val_tokens": 10000000,
   "tokens_per_shard": 100000000,
-  "encode_batch_size": 256,
+  "encode_batch_size": 1024,
   "max_docs_per_source": 50000000,
   "interleave_seed": 42
 }

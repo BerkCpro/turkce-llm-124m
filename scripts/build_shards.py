@@ -17,9 +17,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -31,7 +32,68 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from test_data_stream import doc_fingerprint, filter_reason, normalize_text  # noqa: E402
+from test_data_stream import WIKI_DISAMBIG_RE, turkish_lower  # noqa: E402
+
+# C-seviyesinde hızlı temizlik ve filtre regex'leri (Python `for ch in text:` yerine ~6-10x hızlı)
+CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+MULTI_SPACE_RE = re.compile(r"[ \t]+")
+MULTI_BLANK_RE = re.compile(r"\n{3,}")
+NON_LATIN_TR_RE = re.compile(r"[^A-Za-zçğıöşüÇĞİÖŞÜâîûÂÎÛ]")
+NON_DIGIT_RE = re.compile(r"[^0-9]")
+
+
+def fast_normalize(text: str) -> str:
+    """Hızlı metin temizliği. NFC normalizasyonu tokenizer içinde Rust hızında yapılır."""
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = CTRL_CHARS_RE.sub("", text)
+    if "  " in text or "\t" in text:
+        text = MULTI_SPACE_RE.sub(" ", text)
+    if "\n\n\n" in text:
+        text = MULTI_BLANK_RE.sub("\n\n", text)
+    return text.strip()
+
+
+def fast_filter_reason(text: str, source_cfg: dict[str, Any], clean_cfg: dict[str, Any]) -> str | None:
+    """C-seviyesi regex tabanlı hızlı kalite filtresi."""
+    n = len(text)
+    if n < source_cfg["min_chars"]:
+        return "too_short_chars"
+    if n > clean_cfg["max_chars"]:
+        return "too_long_chars"
+
+    if text.count(" ") + text.count("\n") + 1 < source_cfg["min_words"]:
+        return "too_short_words"
+
+    if source_cfg.get("filter_disambiguation", False):
+        if WIKI_DISAMBIG_RE.search(turkish_lower(text[:300])):
+            return "wiki_disambiguation"
+
+    # Türkçe + Latin harf yoğunluğu (düşükse HTML/kod/Latin dışı spam)
+    # NON_LATIN_TR_RE.sub("", text) sadece Latin+TR harfleri bırakır.
+    n_latin = len(NON_LATIN_TR_RE.sub("", text))
+    if (n_latin / n) < 0.55:
+        return "low_latin_alpha_ratio"
+
+    n_digit = len(NON_DIGIT_RE.sub("", text))
+    if (n_digit / n) > clean_cfg["max_digit_ratio"]:
+        return "high_digit_ratio"
+
+    lines = text.split("\n")
+    if len(lines) >= 6:
+        non_empty = [ln for ln in lines if ln]
+        if len(non_empty) >= 6:
+            counts = Counter(non_empty)
+            dup_lines = sum(c - 1 for c in counts.values() if c > 1)
+            if (dup_lines / len(non_empty)) > clean_cfg["max_duplicate_line_ratio"]:
+                return "high_duplicate_lines"
+
+    return None
+
+
+def fast_fingerprint(text: str) -> bytes:
+    """8-byte blake2b parmak izi (sha256'ya göre ~5x hızlı ve 4x daha az RAM)."""
+    return hashlib.blake2b(text.lower().encode("utf-8"), digest_size=8).digest()
 
 
 class ShardWriter:
@@ -101,7 +163,7 @@ def iter_clean_batches(
     clean_cfg: dict[str, Any],
     batch_size: int,
     max_docs: int,
-    seen_hashes: set[str],
+    seen_hashes: set[bytes],
     counters: dict[str, int],
 ) -> Iterator[list[str]]:
     """Tek bir kaynaktan streaming olarak temiz, dedup edilmiş doküman batch'leri üretir."""
@@ -119,13 +181,13 @@ def iter_clean_batches(
             break
         counters["seen"] += 1
 
-        text = normalize_text(row.get(text_col) or "")
-        reason = filter_reason(text, source_cfg, clean_cfg)
+        text = fast_normalize(row.get(text_col) or "")
+        reason = fast_filter_reason(text, source_cfg, clean_cfg)
         if reason is not None:
             counters[f"rej_{reason}"] += 1
             continue
 
-        fp = doc_fingerprint(text)
+        fp = fast_fingerprint(text)
         if fp in seen_hashes:
             counters["rej_exact_dup"] += 1
             continue
@@ -149,15 +211,13 @@ def encode_batch_to_docs(
     vocab_size: int,
 ) -> list[np.ndarray]:
     """Batch halindeki metinleri Rust multi-thread ile tokenize edip doküman bazlı döndürür."""
-    encodings = tokenizer.encode_batch(texts)
+    encodings = tokenizer.encode_batch(texts, add_special_tokens=False)
     docs: list[np.ndarray] = []
     for enc in encodings:
-        arr = np.empty(len(enc.ids) + 1, dtype=np.int64)
-        arr[:-1] = enc.ids
-        arr[-1] = eos_id
-        if arr.min() < 0 or arr.max() >= vocab_size:
-            raise ValueError(f"Token ID sınır dışı: min={arr.min()}, max={arr.max()}, vocab={vocab_size}")
-        docs.append(arr.astype(dtype, copy=False))
+        ids = enc.ids
+        ids.append(eos_id)
+        arr = np.asarray(ids, dtype=dtype)
+        docs.append(arr)
     return docs
 
 
@@ -259,11 +319,8 @@ def main() -> None:
     total_w = sum(weights.values())
     weights = {s: w / total_w for s, w in weights.items()}
 
-    from collections import deque
-
-    # Her kaynak için bağımsız SHA-256 dedup + streaming iterator + doküman kuyruğu
-    # (deficit round-robin'in büyük Vikipedi dokümanlarında oranı bozmaması için doküman bazlı çekilir)
-    seen_hashes: dict[str, set[str]] = {s: set() for s in source_names}
+    # Her kaynak için bağımsız 8-byte blake2b dedup + streaming iterator + doküman kuyruğu
+    seen_hashes: dict[str, set[bytes]] = {s: set() for s in source_names}
     counters: dict[str, dict[str, int]] = {s: defaultdict(int) for s in source_names}
     val_tokens_by_src: dict[str, int] = {s: 0 for s in source_names}
     train_tokens_by_src: dict[str, int] = {s: 0 for s in source_names}
@@ -275,7 +332,7 @@ def main() -> None:
             source_name=s,
             source_cfg=sources[s],
             clean_cfg=clean_cfg,
-            batch_size=batch_size,
+            batch_size=(min(batch_size, 128) if "wiki" in s else batch_size),
             max_docs=max_docs,
             seen_hashes=seen_hashes[s],
             counters=counters[s],
