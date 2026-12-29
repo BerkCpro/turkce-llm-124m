@@ -1,19 +1,26 @@
-# Türkçe 124M LLM (GPT-2 Small Ölçeği · Pretraining + SFT)
+# Türkçe 124M LLM
 
-Sıfırdan Türkçe decoder-only Transformer (Llama tarzı: `RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`), custom Türkçe BPE tokenizer ve SFT pipeline'ı.
+Sıfırdan geliştirilmiş Türkçe decoder-only Transformer (~124.28M parametre, GPT-2 Small ölçeğinde modern Llama tarzı mimari: `RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`), özel Türkçe Byte-Level BPE tokenizer (`vocab_size=32,768`), binary `uint16` shard pipeline'ı ve kesintisiz resume destekli pretraining altyapısı.
 
-> Not: Proje planı, kararlar ve günlük notlar `BerkVault` içindeki proje notunda tutulur; kod ve bağımlılıklar burada yaşar.
+## Mimari Özeti
+- **Parametre sayısı:** `124,275,456` (`25.17M` tied embedding + `99.11M` Transformer katmanı)
+- **Yapı:** `12` katman, `d_model=768`, `12` head (`head_dim=64`), `SwiGLU d_ff=2560`, `max_seq_len=1024`
+- **Bileşenler:** `RMSNorm` (`float32` hesaplama), `RoPE`, `Causal Self-Attention` (`PyTorch SDPA` / FlashAttention backend), `weight tying`, bias'sız lineer katmanlar
+- **Karşılaştırma notu:** GPT-2 Small (`50,257` vocab) aynı toplam bütçede `38.60M` parametreyi embedding'e harcarken, `32,768` vocab ile **+13.43M daha fazla parametre** Transformer katmanlarına ayrılır.
 
-## Veri Karışımı (Gün 1)
-Hedef toplam: **~2.5B–3.5B Türkçe token** (Chinchilla optimal ~2.5B, 124M parametre için).
+## Veri Karışımı
+Hedef toplam: **~3B Türkçe token** (Chinchilla optimal ~2.5B, 124M parametre için).
 
 | Kaynak | Hugging Face Dataset | Config | Hedef Oran | Rol |
 | --- | --- | --- | --- | --- |
-| FineWeb-2 (TR) | `HuggingFaceFW/fineweb-2` | `tur_Latn` | **%85–90** | Geniş, filtrelenmiş ve deduplicate edilmiş Türkçe web omurgası |
-| Türkçe Vikipedi | `wikimedia/wikipedia` | `20231101.tr` | **%10–15** | Düzgün cümle yapısı ve olgusal dil katkısı |
+| FineWeb-2 (TR) | `HuggingFaceFW/fineweb-2` | `tur_Latn` | **%88** | Geniş, filtrelenmiş Türkçe web korpusu |
+| Türkçe Vikipedi | `wikimedia/wikipedia` | `20231101.tr` | **%12** | Düzenli anlatım ve olgusal dil katkısı |
 
-## Tokenizer Verimliliği (Gün 2 — Custom Türkçe BPE vs Baselines)
-`100 MB` temiz (%88 FineWeb-2 + %12 Vikipedi) metin üzerinde eğitilen `vocab_size=32,768` Byte-Level BPE tokenizer, sızıntısız (held-out) `600` doküman (`656K` kelime) üzerinde test edildi:
+- Unicode `NFC` normalizasyonu, düşük harf/Latin oranı filtreleri, satır bazlı tekrar tespiti, Vikipedi anlam ayrımı (disambiguation) filtresi ve kaynak bazlı SHA-256 exact deduplication uygulanır.
+- Tokenize edilmiş veri `<|eos|>` ile paketlenip `uint16` `.bin` shard'lara yazılır (`3B token ≈ 6.0 GB`, `np.memmap` ile okunur).
+
+## Custom Türkçe BPE Tokenizer
+`100 MB` temiz (%88 FineWeb-2 + %12 Vikipedi, `22,358` doküman) korpus üzerinde eğitilen `vocab_size=32,768` Byte-Level BPE tokenizer, sızıntısız held-out `600` doküman (`656K` kelime) üzerinde karşılaştırıldı ([rapor](reports/day2_tokenizer_benchmark.json)):
 
 | Tokenizer | Vocab | Tok/Kelime | Char/Tok | Kelime / 1024 ctx | vs GPT-2 | Emb (`d=768`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -22,54 +29,51 @@ Hedef toplam: **~2.5B–3.5B Türkçe token** (Chinchilla optimal ~2.5B, 124M pa
 | `gpt4_cl100k_base` | 100,277 | 2.881 | 2.619 | 355.4 | +20.6% | 77.01M |
 | `gpt4o_o200k_base` | 200,019 | 2.192 | 3.443 | 467.1 | +39.6% | 153.61M |
 
-- Normalizer: `NFC` | Pre-tokenizer: Türkçe dostu Unicode regex (`'d/'s/'m` bölünme hatası yok) + tekil rakam bölme (` ?\p{N}`).
-- Doğrulama: `12` atomik özel token (`<|pad|>`, `<|bos|>`, `<|eos|>`, `<|unk|>`, chat ve `<tool>/<result>`), `0/50` doküman round-trip hatası, `NFD == NFC`.
+- **Normalizer:** `NFC` (`NFD == NFC` doğrulandı)
+- **Pre-tokenizer:** İngilizce `'s/'d/'m` kısaltma regex'inin Türkçede yol açtığı `"İstanbul'daki" → ["İstanbul", "'d", "aki"]` kırılmasını gideren Unicode regex + tekil rakam bölme (` ?\p{N}`)
+- **Özel token'lar:** `12` atomik token (`<|pad|>`, `<|bos|>`, `<|eos|>`, `<|unk|>`, chat şablonu ve `<tool>` / `<result>` etiketleri)
+- **Doğrulama:** `0/50` doküman round-trip hatası, `<tool>` round-trip başarılı
 
 ## Dizin Yapısı
-- `configs/data_config.json`: Veri kaynakları, oranlar ve temizlik eşikleri
-- `configs/tokenizer_config.json`: Custom Türkçe BPE tokenizer ayarları
-- `configs/shard_config.json`: Gün 3 binary `uint16` shard ve val/train ayarları
-- `configs/model_124m.json`: **124.28M** Llama tarzı mimari (`12L / 768H / 12A / SwiGLU 2560 / tied`)
-- `configs/pretrain_124m.json`: Pretraining hiperparametreleri (`524K tok/step × 6000 ≈ 3.15B token`)
-- `src/model.py`: `RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`, `TurkishGPT` (~124.28M)
-- `src/data.py`: `np.memmap` tabanlı, kesintisiz resume destekli `ShardDataLoader`
-- `src/checkpoint.py`: Atomik checkpoint/resume (`model + optimizer + scaler + loader + RNG`) + opsiyonel HF push
-- `scripts/test_data_stream.py`: Gün 1 streaming + temizlik + deduplication testi
-- `scripts/train_tokenizer.py`: Gün 2 önbellekli BPE tokenizer eğitimi ve benchmark
-- `scripts/build_shards.py`: Gün 3 weighted interleaved `uint16` `.bin` shard üretici + `np.memmap` doğrulama
-- `scripts/upload_to_hf.py`: Tokenizer, config ve `.bin` shard'ları HF Hub private repo'ya yükler
-- `scripts/train.py`: Pretraining döngüsü (`bf16`/`fp16`/`cpu`, cosine LR, grad clip, eval, `--resume auto`)
-- `scripts/verify_day4.py`: Causal mask, 124M parametre, dataloader, overfit ve birebir resume testi
-- `reports/day2_tokenizer_benchmark.json`: Tokenizer karşılaştırma raporu (git-tracked)
-- `tokenizer/tokenizer.json`: (`.gitignore`) Eğitilmiş custom Türkçe BPE tokenizer
-- `data/`, `checkpoints/`, `runs/`: (`.gitignore`) Veri, shard, checkpoint ve loglar
+- `configs/`: Model, eğitim, veri, tokenizer ve shard konfigürasyonları
+- `src/`: `TurkishGPT` (`model.py`), resumable `ShardDataLoader` (`data.py`), atomik checkpoint yönetimi (`checkpoint.py`)
+- `scripts/`: Veri testi, tokenizer eğitimi, `uint16` shard üretimi, HF Hub yükleme, pretraining ve doğrulama scriptleri
+- `tokenizer/tokenizer.json`: Eğitilmiş custom Türkçe BPE tokenizer
+- `reports/`: Tokenizer benchmark çıktıları
 
-## Hızlı Çalıştırma
-```powershell
-# Not: Lokal Anaconda + Roaming NumPy çakışmasını önlemek için:
-$env:PYTHONNOUSERSITE="1"
+## Kurulum & Kullanım
+```bash
+pip install -r requirements.txt
+```
 
-# Gün 1 — Streaming & temizlik testi
+```bash
+# 1. Veri streaming ve temizlik testi
 python scripts/test_data_stream.py --limit 200
 
-# Gün 2 — Custom Türkçe BPE tokenizer eğitimi & GPT-2 karşılaştırması
+# 2. (İsteğe bağlı) Tokenizer'ı yeniden eğit / eval et
 python -u scripts/train_tokenizer.py --target-mb 100 --eval-docs 300
 
-# Gün 3 — Smoke test (5M train + 0.5M val uint16 shard)
+# 3. Binary uint16 shard üretimi (smoke test veya tam koşu)
 python -u scripts/build_shards.py --smoke-test
-
-# Gün 3 — Tam 3B token üretim (lokal veya Colab CPU'da 0 CCU) + HF Hub yükleme
 python -u scripts/build_shards.py
-$env:HF_TOKEN="hf_..."
+
+# 4. HF Hub dataset yükleme
+export HF_TOKEN="hf_..."
 python scripts/upload_to_hf.py --repo-id KULLANICI/turkce-llm-124m-data
 
-# Gün 4 — Lokal doğrulama test paketi (causal mask, 124M, overfit, birebir resume)
+# 5. Model, dataloader, causal mask ve birebir checkpoint/resume doğrulaması
 python -u scripts/verify_day4.py
 
-# Gün 5 — Colab T4 debug run (tek batch overfit testi)
+# 6. Pretraining (Colab T4 debug / tek batch overfit)
 python -u scripts/train.py --data-dir data/shards --dtype fp16 --batch-size 8 --grad-accum 1 --max-steps 100 --overfit-single-batch
 
-# Final pretraining (Colab A100)
+# 7. Final pretraining (A100 / bf16 / torch.compile / otomatik resume)
 python -u scripts/train.py --config configs/pretrain_124m.json --compile --resume auto --hf-repo-id KULLANICI/turkce-llm-124m-ckpt
 ```
-Varsayılan olarak streaming ile çalışır, diskte gereksiz büyük veri indirmez.
+*(Windows ortamında global/user site-packages NumPy çakışması varsa komutlardan önce `$env:PYTHONNOUSERSITE="1"` ayarlanabilir.)*
+
+## Eğitim & Doğrulama Pipeline'ı
+- **Optimizer & Schedule:** `AdamW` (2D matrislerde weight decay, 1D `RMSNorm` parametrelerinde `0.0`), lineer warmup + cosine decay (`6e-4 → 6e-5`), gradient clipping (`1.0`).
+- **Hassasiyet:** Donanıma göre `bf16` (A100/L4), `fp16 + GradScaler` (T4) veya `fp32` (CPU).
+- **Atomik Checkpoint / Resume:** `model`, `optimizer`, `scaler`, `step`, `tokens_seen`, `best_val_loss`, dataloader konumu (`epoch/shard/offset`) ve RNG durumu `tmp → replace` ile kaydedilir. Yerel doğrulamada resume sonrası `max_loss_diff = 0.00e+00`, `max_weight_diff = 0.00e+00` elde edildi.
+- **Sıradaki aşamalar:** Tam 3B token shard üretimi, A100 pretraining, validation loss/perplexity raporlaması, SFT (assistant-only loss masking) ve opsiyonel minimal tool calling (`<tool>calc(...)</tool>`).
