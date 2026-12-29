@@ -60,6 +60,7 @@ def save_checkpoint(
     scaler: Optional[torch.cuda.amp.GradScaler] = None,
     keep_last_n: int = 2,
     hf_repo_id: Optional[str] = None,
+    log_file: Optional[Path] = None,
 ) -> Path:
     """Atomik checkpoint kaydı (tmp -> replace); sadece son `keep_last_n` dosyayı tutar."""
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +91,7 @@ def save_checkpoint(
         old.unlink(missing_ok=True)
 
     if hf_repo_id:
-        push_checkpoint_to_hf(ckpt_path, hf_repo_id)
+        push_checkpoint_to_hf(ckpt_path, hf_repo_id, log_file=log_file)
 
     return ckpt_path
 
@@ -115,9 +116,9 @@ def load_checkpoint(
     return payload
 
 
-def push_checkpoint_to_hf(ckpt_path: Path, repo_id: str) -> None:
-    """Opsiyonel: Colab 2 hesap geçişi için son checkpoint'i HF Hub private repo'ya iter."""
-    token = os.environ.get("HF_TOKEN")
+def push_checkpoint_to_hf(ckpt_path: Path, repo_id: str, log_file: Optional[Path] = None) -> None:
+    """Opsiyonel: Colab 2 hesap geçişi için son checkpoint'i ve metrics.jsonl'i HF Hub private repo'ya iter."""
+    token = (os.environ.get("HF_TOKEN") or "").strip()
     if not token:
         print("[Uyarı] HF_TOKEN ayarlı değil; checkpoint HF Hub'a yüklenmedi.", flush=True)
         return
@@ -132,6 +133,13 @@ def push_checkpoint_to_hf(ckpt_path: Path, repo_id: str) -> None:
             repo_id=repo_id,
             repo_type="model",
         )
+        if log_file is not None and log_file.exists():
+            api.upload_file(
+                path_or_fileobj=str(log_file),
+                path_in_repo="logs/metrics.jsonl",
+                repo_id=repo_id,
+                repo_type="model",
+            )
         print(f"  [HF] Checkpoint yüklendi: {repo_id}/checkpoints/{ckpt_path.name}", flush=True)
     except Exception as exc:
         print(f"  [HF Uyarı] Checkpoint yüklenemedi: {exc}", flush=True)

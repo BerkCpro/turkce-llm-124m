@@ -348,6 +348,8 @@ def main() -> None:
             t_log = time.perf_counter()
             toks_since_log = 0
 
+        did_side_work = False
+
         if eval_interval > 0 and (next_step % eval_interval == 0 or next_step == max_steps):
             val_loss = evaluate(model, val_loader, eval_batches, device, amp_dtype)
             val_ppl = math.exp(min(val_loss, 20.0))
@@ -362,12 +364,14 @@ def main() -> None:
             append_metric(log_file, {"step": next_step, "val_loss": round(val_loss, 5), "val_ppl": round(val_ppl, 2)})
             if wandb_run is not None:
                 wandb_run.log({"val_loss": val_loss, "val_ppl": val_ppl}, step=next_step)
+            did_side_work = True
 
         sample_interval = int(tcfg.get("sample_interval", 0))
         if sample_interval > 0 and next_step % sample_interval == 0:
             txt = sample_text(raw_model, Path(tcfg["tokenizer_path"]), tcfg["sample_prompt"], device)
             if txt:
                 print(f"  [ÖRNEK] {txt.replace(chr(10), ' ')[:200]}", flush=True)
+            did_side_work = True
 
         if ckpt_interval > 0 and (next_step % ckpt_interval == 0 or next_step == max_steps):
             path = save_checkpoint(
@@ -383,8 +387,15 @@ def main() -> None:
                 scaler=scaler,
                 keep_last_n=int(tcfg.get("keep_last_checkpoints", 2)),
                 hf_repo_id=args.hf_repo_id,
+                log_file=log_file,
             )
             print(f"  [CKPT] Kaydedildi: {path}", flush=True)
+            did_side_work = True
+
+        if did_side_work:
+            # Eval / sample / HF upload süreleri bir sonraki tok/s ve MFU ölçümünü bozmasın
+            t_log = time.perf_counter()
+            toks_since_log = 0
 
     if wandb_run is not None:
         wandb_run.finish()
