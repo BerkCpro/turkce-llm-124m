@@ -62,6 +62,7 @@ def respond(
     repetition_penalty: float,
     max_new_tokens: int,
     enable_tools: bool,
+    keep_history: bool,
 ):
     if not message.strip():
         return "", chat_history
@@ -76,11 +77,15 @@ def respond(
             engine.model = engine.model.to(device=target_device)
 
     history_msgs = []
-    for item in chat_history[-6:]:
-        role = item.get("role")
-        content = item.get("content", "")
-        if role in ("user", "assistant") and content:
-            history_msgs.append({"role": role, "content": content})
+    if keep_history:
+        for item in chat_history[-6:]:
+            role = item.get("role")
+            content = item.get("content", "")
+            # Tool badge satırlarını model geçmişine sokma
+            if role == "assistant" and "\n\n" in content and content.startswith("> "):
+                content = content.split("\n\n", 1)[1]
+            if role in ("user", "assistant") and content:
+                history_msgs.append({"role": role, "content": content})
     history_msgs.append({"role": "user", "content": message})
 
     res = engine.chat(
@@ -131,6 +136,7 @@ def build_demo() -> gr.Blocks:
                 repetition_penalty = gr.Slider(1.0, 1.5, value=1.15, step=0.05, label="Repetition Penalty")
                 max_new_tokens = gr.Slider(32, 256, value=128, step=16, label="Max New Tokens")
                 enable_tools = gr.Checkbox(value=True, label="Tool Calling (calc / tarih / saat)")
+                keep_history = gr.Checkbox(value=False, label="Çok turlu bağlamı koru (deneysel)")
 
         gr.Examples(
             examples=[
@@ -144,7 +150,7 @@ def build_demo() -> gr.Blocks:
             inputs=msg,
         )
 
-        inputs = [msg, chatbot, temperature, top_p, repetition_penalty, max_new_tokens, enable_tools]
+        inputs = [msg, chatbot, temperature, top_p, repetition_penalty, max_new_tokens, enable_tools, keep_history]
         msg.submit(respond, inputs=inputs, outputs=[msg, chatbot])
         send.click(respond, inputs=inputs, outputs=[msg, chatbot])
         clear.click(lambda: ("", []), outputs=[msg, chatbot])
