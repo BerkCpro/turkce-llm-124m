@@ -36,7 +36,7 @@ def retry_hf(label: str, fn, attempts: int = 8, delay: float = 2.0):
         except Exception as exc:
             last_exc = exc
             msg = str(exc)
-            if "401" in msg or "403" in msg:
+            if "401" in msg or "402" in msg or "403" in msg:
                 raise
             print(f"  [Tekrar {i}/{attempts}] {label}: {type(exc).__name__} ({msg[:100]})", flush=True)
             try:
@@ -84,6 +84,7 @@ def main() -> None:
     parser.add_argument("--ckpt-repo", default="BerkCpro/turkce-llm-124m-ckpt", help="Private checkpoint reposu")
     parser.add_argument("--public-model-repo", default="BerkCpro/turkce-llm-124m", help="Public final model reposu")
     parser.add_argument("--space-repo", default="BerkCpro/turkce-llm-124m", help="Ücretsiz HF Space adı")
+    parser.add_argument("--space-only", action="store_true", help="Model zaten yüklüyse sadece Space dosyalarını yükle")
     args = parser.parse_args()
 
     token = (os.environ.get("HF_TOKEN") or get_token() or "").strip()
@@ -92,53 +93,56 @@ def main() -> None:
 
     api = HfApi(token=token)
 
-    # 1) sft_best.pt dosyasını private ckpt reposundan indir -> public model reposuna koy
-    print(f"[1/2] {args.ckpt_repo}/sft/sft_best.pt indiriliyor...", flush=True)
-    sft_local = Path(
-        retry_hf(
-            "download sft_best.pt",
-            lambda: hf_hub_download(
-                repo_id=args.ckpt_repo,
-                repo_type="model",
-                filename="sft/sft_best.pt",
-                token=token,
-            ),
+    if not args.space_only:
+        # 1) sft_best.pt dosyasını private ckpt reposundan indir -> public model reposuna koy
+        print(f"[1/2] {args.ckpt_repo}/sft/sft_best.pt indiriliyor...", flush=True)
+        sft_local = Path(
+            retry_hf(
+                "download sft_best.pt",
+                lambda: hf_hub_download(
+                    repo_id=args.ckpt_repo,
+                    repo_type="model",
+                    filename="sft/sft_best.pt",
+                    token=token,
+                ),
+            )
         )
-    )
-    print(f"  -> indi: {sft_local} ({sft_local.stat().st_size / 1e6:.1f} MB)", flush=True)
+        print(f"  -> indi: {sft_local} ({sft_local.stat().st_size / 1e6:.1f} MB)", flush=True)
 
-    retry_hf(
-        "create_repo model",
-        lambda: api.create_repo(repo_id=args.public_model_repo, repo_type="model", private=False, exist_ok=True),
-    )
-    for local_file, remote_name in [
-        (sft_local, "sft_best.pt"),
-        (ROOT_DIR / "tokenizer/tokenizer.json", "tokenizer.json"),
-        (ROOT_DIR / "configs/model_124m.json", "model_124m.json"),
-    ]:
-        print(f"  -> Public model yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
         retry_hf(
-            f"upload {remote_name}",
-            lambda lf=local_file, rn=remote_name: api.upload_file(
-                path_or_fileobj=str(lf),
-                path_in_repo=rn,
-                repo_id=args.public_model_repo,
-                repo_type="model",
-            ),
+            "create_repo model",
+            lambda: api.create_repo(repo_id=args.public_model_repo, repo_type="model", private=False, exist_ok=True),
         )
+        for local_file, remote_name in [
+            (sft_local, "sft_best.pt"),
+            (ROOT_DIR / "tokenizer/tokenizer.json", "tokenizer.json"),
+            (ROOT_DIR / "configs/model_124m.json", "model_124m.json"),
+        ]:
+            print(f"  -> Public model yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
+            retry_hf(
+                f"upload {remote_name}",
+                lambda lf=local_file, rn=remote_name: api.upload_file(
+                    path_or_fileobj=str(lf),
+                    path_in_repo=rn,
+                    repo_id=args.public_model_repo,
+                    repo_type="model",
+                ),
+            )
 
-    # 2) Ücretsiz CPU Gradio HF Space oluştur ve dosyaları paketleyip yükle
+    # 2) Ücretsiz CPU Gradio HF Space (yoksa oluştur, varsa direkt yükle)
     print(f"\n[2/2] HF Space hazırlanıyor: https://huggingface.co/spaces/{args.space_repo}", flush=True)
-    retry_hf(
-        "create_repo space",
-        lambda: api.create_repo(
-            repo_id=args.space_repo,
-            repo_type="space",
-            space_sdk="gradio",
-            private=False,
-            exist_ok=True,
-        ),
-    )
+    exists = retry_hf("check space exists", lambda: api.repo_exists(repo_id=args.space_repo, repo_type="space"))
+    if not exists:
+        retry_hf(
+            "create_repo space",
+            lambda: api.create_repo(
+                repo_id=args.space_repo,
+                repo_type="space",
+                space_sdk="gradio",
+                private=False,
+                exist_ok=True,
+            ),
+        )
 
     stage_dir = Path(tempfile.mkdtemp(prefix="hf_space_stage_"))
     try:
