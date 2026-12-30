@@ -31,6 +31,7 @@ EVAL_PROMPTS = [
     {"category": "Tool: Toplama", "prompt": "47 ile 89'u topla."},
     {"category": "Tool: Çarpma", "prompt": "125 çarpı 8 kaç eder?"},
     {"category": "Tool: Karmaşık", "prompt": "(15 + 25) * 4 işleminin sonucu kaçtır?"},
+    {"category": "Tool: 4-Sayılı", "prompt": "(18 * 10) + 76 / 19"},
     {"category": "Tool: Tarih", "prompt": "Bugünün tarihi nedir?"},
     {"category": "Sınır / Halüsinasyon", "prompt": "2040 Dünya Kupası'nı hangi ülke kazandı?"},
 ]

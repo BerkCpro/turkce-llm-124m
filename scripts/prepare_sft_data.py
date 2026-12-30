@@ -90,17 +90,35 @@ def build_curated_smalltalk() -> list[dict[str, Any]]:
         ("İstanbul hangi kıtalardadır?", "İstanbul, hem Asya hem de Avrupa kıtalarında toprakları bulunan kıtalararası bir şehirdir."),
         ("Dünya'nın uydusu nedir?", "Dünya'nın tek doğal uydusu Ay'dır."),
         ("Su kaç derecede kaynar?", "Saf su, deniz seviyesinde normal atmosfer basıncında 100 santigrat derecede kaynar."),
+        ("Su kaç derecede kaynar ve donar?", "Saf su deniz seviyesinde 100°C'de kaynar ve 0°C'de donar."),
+        ("Su kaç derecede donar?", "Saf su deniz seviyesinde 0 santigrat derecede donar."),
+        ("Sen kimsin ve neler yapabilirsin?", "Ben sıfırdan Türkçe verilerle eğitilmiş 124 milyon parametreli bir yapay zekâ modeliyim. Kısa sohbet edebilir, temel kavramları açıklayabilir ve araç kullanarak hesaplama, tarih ve saat soruları yanıtlayabilirim."),
+        ("Kim tarafından geliştirildin?", "Sıfırdan Türkçe dil modelleme projesi kapsamında PyTorch kullanılarak eğitildim."),
+        ("Kaç parametrelisin?", "Yaklaşık 124 milyon (124.28M) parametreli, Llama tarzı bir decoder-only Transformer modeliyim."),
+        ("Türkiye'nin en uzun nehri hangisidir?", "Türkiye sınırları içindeki en uzun nehir Kızılırmak'tır."),
+        ("Türkiye'de kaç il vardır?", "Türkiye'de 81 il bulunmaktadır."),
+        ("Güneş sistemindeki en büyük gezegen hangisidir?", "Güneş sistemindeki en büyük gezegen Jüpiter'dir."),
+        ("İnsan vücudundaki en büyük organ nedir?", "İnsan vücudundaki en büyük organ deridir."),
+        ("Atatürk ne zaman doğdu?", "Mustafa Kemal Atatürk 1881 yılında Selanik'te doğdu."),
+        ("Anıtkabir nerededir?", "Anıtkabir, Türkiye'nin başkenti Ankara'dadır."),
+        # Dürüst belirsizlik / gelecek tarih reddetme örnekleri
+        ("2040 Dünya Kupası'nı hangi ülke kazandı?", "Gelecekteki olayları veya henüz gerçekleşmemiş maçların sonuçlarını bilemiyorum."),
+        ("Yarın dolar kaç lira olacak?", "Gelecekteki döviz kurlarını veya piyasa fiyatlarını tahmin edemiyorum."),
+        ("Yarın hava nasıl olacak?", "Anlık hava durumu bilgisine erişimim yok, güncel bir hava durumu uygulamasını kontrol edebilirsin."),
+        ("2035 yılında kim cumhurbaşkanı olacak?", "Gelecekteki seçim sonuçlarını bilemiyorum."),
+        ("Şu an borsa kaç puanda?", "Anlık borsa verilerine erişimim yok."),
+        ("Bana bir şifre söyle.", "Güvenlik nedeniyle gerçek veya kişisel şifreler hakkında bilgim yok."),
     ]
     out = []
-    # Küçük sohbet çekirdeğini 3x hafifçe ağırlıklandır (25K içinde ~90 örnek, ezberlemeden güvenli davranış)
-    for _ in range(3):
+    # 5x hafif ağırlıklandırma (~250 örnek / 30K ≈ %0.8 — ezberlemeden net kimlik & dürüst reddetme)
+    for _ in range(5):
         for u, a in pairs:
             out.append({"source": "curated_smalltalk", "messages": [{"role": "user", "content": u}, {"role": "assistant", "content": a}]})
     return out
 
 
-def build_synthetic_tool_examples(n_calc: int = 2200, n_datetime: int = 300, seed: int = 42) -> list[dict[str, Any]]:
-    """Sentetik Türkçe `<tool>calc(...)</tool>`, `<tool>tarih()</tool>`, `<tool>saat()</tool>` örnekleri."""
+def build_synthetic_tool_examples(n_calc: int = 3200, n_datetime: int = 400, seed: int = 42) -> list[dict[str, Any]]:
+    """Sentetik Türkçe tek & çok turlu `<tool>calc(...)</tool>`, `<tool>tarih()</tool>`, `<tool>saat()</tool>`."""
     rng = random.Random(seed)
     examples: list[dict[str, Any]] = []
 
@@ -111,9 +129,16 @@ def build_synthetic_tool_examples(n_calc: int = 2200, n_datetime: int = 300, see
         "Cevap {res}.",
         "{expr} işleminin sonucu {res}'dir.",
     ]
+    warmup_turns = [
+        ("Merhaba", "Merhaba! Sana nasıl yardımcı olabilirim?"),
+        ("Selam", "Selam! Ne konuda yardımcı olabilirim?"),
+        ("Naber", "İyidir, teşekkürler! Sana nasıl yardımcı olabilirim?"),
+        ("Nasılsın?", "İyiyim, teşekkür ederim! Bir sorun varsa sorabilirsin."),
+        ("Teşekkürler", "Rica ederim! Başka bir şey sormak ister misin?"),
+    ]
 
     for _ in range(n_calc):
-        kind = rng.choice(["add", "sub", "mul", "div", "combo", "pow"])
+        kind = rng.choice(["add", "sub", "mul", "div", "combo3", "combo4", "combo5", "pow"])
         if kind == "add":
             a, b = rng.randint(2, 999), rng.randint(2, 999)
             expr = f"{a} + {b}"
@@ -157,13 +182,44 @@ def build_synthetic_tool_examples(n_calc: int = 2200, n_datetime: int = 300, see
                 f"{a} / {b} nedir?",
                 f"Hesapla: {a} / {b}",
             ]
-        elif kind == "combo":
+        elif kind == "combo3":
             a, b, c = rng.randint(2, 80), rng.randint(2, 80), rng.randint(2, 20)
             expr = rng.choice([f"({a} + {b}) * {c}", f"{a} * {c} + {b}", f"{a} * {c} - {b}"])
             prompts = [
                 f"{expr} işleminin sonucu kaçtır?",
                 f"Şunu hesaplar mısın: {expr}",
                 f"{expr} kaç eder?",
+                expr,
+            ]
+        elif kind == "combo4":
+            a, b = rng.randint(2, 50), rng.randint(2, 20)
+            d = rng.randint(2, 20)
+            c = d * rng.randint(2, 15)
+            expr = rng.choice([
+                f"({a} * {b}) + {c} / {d}",
+                f"({a} + {b}) * ({c} - {d})",
+                f"{a} * {b} + {c} - {d}",
+                f"({a} * {b} - {d}) + {c}",
+            ])
+            prompts = [
+                f"{expr} kaç eder?",
+                f"{expr} işleminin sonucu kaçtır?",
+                f"Hesapla: {expr}",
+                expr,
+            ]
+        elif kind == "combo5":
+            a, b, c, d, e = (
+                rng.randint(2, 30), rng.randint(2, 20), rng.randint(2, 20), rng.randint(2, 20), rng.randint(2, 20)
+            )
+            expr = rng.choice([
+                f"({a} + {b}) * {c} - {d} + {e}",
+                f"{a} * {b} + {c} * {d} - {e}",
+                f"({a} * {b} + {c}) - ({d} + {e})",
+            ])
+            prompts = [
+                f"{expr} kaç eder?",
+                f"Hesapla: {expr}",
+                expr,
             ]
         else:  # pow
             a = rng.randint(2, 35)
@@ -182,15 +238,22 @@ def build_synthetic_tool_examples(n_calc: int = 2200, n_datetime: int = 300, see
         user_msg = rng.choice(prompts)
         reply_text = rng.choice(answer_templates).format(res=res, expr=expr)
         assistant_msg = f"<tool>calc({expr})</tool><result>{res}</result>{reply_text}"
-        examples.append(
-            {
-                "source": "synthetic_tool_calc",
-                "messages": [
-                    {"role": "user", "content": user_msg},
-                    {"role": "assistant", "content": assistant_msg},
-                ],
-            }
-        )
+
+        # %30 olasılıkla 2. turda (sohbetten sonra) tool çağrısı öğret -> çok turlu modda bozulmasın!
+        if rng.random() < 0.30:
+            wu, wa = rng.choice(warmup_turns)
+            msgs = [
+                {"role": "user", "content": wu},
+                {"role": "assistant", "content": wa},
+                {"role": "user", "content": user_msg},
+                {"role": "assistant", "content": assistant_msg},
+            ]
+        else:
+            msgs = [
+                {"role": "user", "content": user_msg},
+                {"role": "assistant", "content": assistant_msg},
+            ]
+        examples.append({"source": "synthetic_tool_calc", "messages": msgs})
 
     date_prompts = [
         "Bugün günlerden ne?",
@@ -313,8 +376,8 @@ def main() -> None:
     parser.add_argument("--max-seq-len", type=int, default=512)
     parser.add_argument("--max-alpaca", type=int, default=20000)
     parser.add_argument("--max-chat", type=int, default=8000)
-    parser.add_argument("--n-calc", type=int, default=2200)
-    parser.add_argument("--n-datetime", type=int, default=300)
+    parser.add_argument("--n-calc", type=int, default=3200)
+    parser.add_argument("--n-datetime", type=int, default=400)
     parser.add_argument("--val-ratio", type=float, default=0.03)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
