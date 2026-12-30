@@ -99,7 +99,14 @@ class CausalSelfAttention(nn.Module):
         self.wo = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
         self.resid_dropout = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        cos: torch.Tensor,
+        sin: torch.Tensor,
+        kv_cache: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+        attn_mask: Optional[torch.Tensor] = None,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
         bsz, seq_len, d_model = x.shape
         qkv = self.wqkv(x)
         q, k, v = qkv.split(d_model, dim=-1)
@@ -111,11 +118,24 @@ class CausalSelfAttention(nn.Module):
         q = apply_rotary_emb(q, cos, sin)
         k = apply_rotary_emb(k, cos, sin)
 
+        if kv_cache is not None:
+            past_k, past_v = kv_cache
+            k = torch.cat((past_k, k), dim=2)
+            v = torch.cat((past_v, v), dim=2)
+        new_cache = (k, v)
+
         attn_drop = self.dropout if self.training else 0.0
-        # PyTorch SDPA: uygun donanımda otomatik FlashAttention / mem-efficient kernel seçer.
-        out = F.scaled_dot_product_attention(q, k, v, dropout_p=attn_drop, is_causal=True)
+        # Prefill (kv_cache=None): is_causal=True -> FlashAttention.
+        # Decode (seq_len==1): tüm geçmiş key'ler zaten <= start_pos -> is_causal=False.
+        # Çoklu token devam (ör. <result>...</result>): açık attn_mask verilir.
+        if attn_mask is not None:
+            out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p=attn_drop, is_causal=False)
+        else:
+            use_causal = (kv_cache is None) and (seq_len > 1)
+            out = F.scaled_dot_product_attention(q, k, v, dropout_p=attn_drop, is_causal=use_causal)
+
         out = out.transpose(1, 2).contiguous().view(bsz, seq_len, d_model)
-        return self.resid_dropout(self.wo(out))
+        return self.resid_dropout(self.wo(out)), new_cache
 
 
 class SwiGLU(nn.Module):
@@ -140,10 +160,18 @@ class TransformerBlock(nn.Module):
         self.norm2 = RMSNorm(cfg.d_model, eps=cfg.norm_eps)
         self.mlp = SwiGLU(cfg)
 
-    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.norm1(x), cos, sin)
+    def forward(
+        self,
+        x: torch.Tensor,
+        cos: torch.Tensor,
+        sin: torch.Tensor,
+        kv_cache: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+        attn_mask: Optional[torch.Tensor] = None,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
+        attn_out, new_cache = self.attn(self.norm1(x), cos, sin, kv_cache=kv_cache, attn_mask=attn_mask)
+        x = x + attn_out
         x = x + self.mlp(self.norm2(x))
-        return x
+        return x, new_cache
 
 
 class TurkishGPT(nn.Module):
@@ -183,25 +211,42 @@ class TurkishGPT(nn.Module):
         self,
         idx: torch.Tensor,
         targets: Optional[torch.Tensor] = None,
-    ) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
+        past_kvs: Optional[list[tuple[torch.Tensor, torch.Tensor]]] = None,
+        use_cache: bool = False,
+    ) -> tuple[torch.Tensor, Optional[torch.Tensor]] | tuple[torch.Tensor, Optional[torch.Tensor], list[tuple[torch.Tensor, torch.Tensor]]]:
         _, seq_len = idx.shape
-        if seq_len > self.cfg.max_seq_len:
-            raise ValueError(f"seq_len ({seq_len}) > max_seq_len ({self.cfg.max_seq_len})")
+        start_pos = past_kvs[0][0].size(2) if past_kvs is not None else 0
+        if start_pos + seq_len > self.cfg.max_seq_len:
+            raise ValueError(f"start_pos + seq_len ({start_pos + seq_len}) > max_seq_len ({self.cfg.max_seq_len})")
 
         x = self.drop(self.tok_emb(idx))
-        cos = self.rope_cos[:seq_len]
-        sin = self.rope_sin[:seq_len]
+        cos = self.rope_cos[start_pos : start_pos + seq_len]
+        sin = self.rope_sin[start_pos : start_pos + seq_len]
 
-        for block in self.blocks:
-            x = block(x, cos, sin)
+        attn_mask = None
+        if past_kvs is not None and seq_len > 1:
+            # Çoklu token devamında (ör. <result>...</result> eklerken) kesin causal mask
+            total_k = start_pos + seq_len
+            q_pos = torch.arange(start_pos, total_k, device=idx.device).unsqueeze(1)
+            k_pos = torch.arange(0, total_k, device=idx.device).unsqueeze(0)
+            attn_mask = k_pos <= q_pos  # (seq_len, total_k) bool mask
+
+        new_kvs: list[tuple[torch.Tensor, torch.Tensor]] = []
+        for i, block in enumerate(self.blocks):
+            layer_kv = past_kvs[i] if past_kvs is not None else None
+            x, layer_new_kv = block(x, cos, sin, kv_cache=layer_kv, attn_mask=attn_mask)
+            if use_cache:
+                new_kvs.append(layer_new_kv)
 
         x = self.final_norm(x)
         logits = self.lm_head(x)
 
         loss = None
         if targets is not None:
-            # ignore_index=-100 ileride SFT assistant-only loss masking ile doğrudan uyumludur!
+            # ignore_index=-100 SFT assistant-only loss masking ile doğrudan uyumludur.
             loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1), ignore_index=-100)
+        if use_cache:
+            return logits, loss, new_kvs
         return logits, loss
 
     def count_parameters(self) -> dict[str, int]:
@@ -226,23 +271,75 @@ class TurkishGPT(nn.Module):
         max_new_tokens: int,
         temperature: float = 0.8,
         top_k: int = 50,
+        top_p: float = 0.9,
+        repetition_penalty: float = 1.0,
         eos_id: Optional[int] = None,
+        stop_token_ids: Optional[list[int]] = None,
+        use_kv_cache: bool = True,
     ) -> torch.Tensor:
-        """Eğitim sırası hızlı sanity örnekleme için basit autoregressive generate."""
+        """KV-cache, top-k, top-p (nucleus) ve repetition_penalty destekli üretim."""
         was_training = self.training
         self.eval()
-        for _ in range(max_new_tokens):
-            idx_cond = idx[:, -self.cfg.max_seq_len :]
-            logits, _ = self(idx_cond)
-            logits = logits[:, -1, :] / max(temperature, 1e-6)
-            if top_k is not None and top_k > 0:
-                v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
-                logits[logits < v[:, [-1]]] = -float("inf")
-            probs = F.softmax(logits, dim=-1)
-            next_id = torch.multinomial(probs, num_samples=1)
+
+        stop_set: set[int] = set(stop_token_ids or [])
+        if eos_id is not None:
+            stop_set.add(eos_id)
+
+        past_kvs = None
+        # İlk prefill: bağlam max_seq_len'i aşıyorsa sondan kırp
+        if idx.size(1) > self.cfg.max_seq_len:
+            idx = idx[:, -self.cfg.max_seq_len :]
+
+        for step in range(max_new_tokens):
+            if use_kv_cache:
+                if past_kvs is None:
+                    logits, _, past_kvs = self(idx, use_cache=True)
+                else:
+                    if past_kvs[0][0].size(2) >= self.cfg.max_seq_len:
+                        # Context penceresi dolduysa cache sıfırlayıp son pencereyi yeniden hesapla
+                        idx_win = idx[:, -(self.cfg.max_seq_len - 1) :]
+                        logits, _, past_kvs = self(idx_win, use_cache=True)
+                    else:
+                        logits, _, past_kvs = self(idx[:, -1:], past_kvs=past_kvs, use_cache=True)
+            else:
+                idx_cond = idx[:, -self.cfg.max_seq_len :]
+                logits, _ = self(idx_cond)
+
+            next_logits = logits[:, -1, :].float()
+
+            # Repetition penalty (Keskar et al. — tekrar döngülerini engeller)
+            if repetition_penalty != 1.0:
+                window = idx[:, -128:]
+                for b in range(idx.size(0)):
+                    seen_ids = torch.unique(window[b])
+                    vals = next_logits[b, seen_ids]
+                    next_logits[b, seen_ids] = torch.where(
+                        vals > 0, vals / repetition_penalty, vals * repetition_penalty
+                    )
+
+            if temperature <= 0.0:
+                next_id = torch.argmax(next_logits, dim=-1, keepdim=True)
+            else:
+                next_logits = next_logits / temperature
+                if top_k is not None and top_k > 0:
+                    k = min(top_k, next_logits.size(-1))
+                    v, _ = torch.topk(next_logits, k)
+                    next_logits[next_logits < v[:, [-1]]] = -float("inf")
+                if top_p is not None and 0.0 < top_p < 1.0:
+                    sorted_logits, sorted_indices = torch.sort(next_logits, descending=True)
+                    cum_probs = torch.cumsum(F.softmax(sorted_logits, dim=-1), dim=-1)
+                    sorted_mask = cum_probs > top_p
+                    sorted_mask[..., 1:] = sorted_mask[..., :-1].clone()
+                    sorted_mask[..., 0] = False
+                    mask = sorted_mask.scatter(1, sorted_indices, sorted_mask)
+                    next_logits[mask] = -float("inf")
+                probs = F.softmax(next_logits, dim=-1)
+                next_id = torch.multinomial(probs, num_samples=1)
+
             idx = torch.cat((idx, next_id), dim=1)
-            if eos_id is not None and (next_id == eos_id).all():
+            if stop_set and all(int(tok) in stop_set for tok in next_id.view(-1).tolist()):
                 break
+
         if was_training:
             self.train()
         return idx
