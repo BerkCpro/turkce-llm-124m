@@ -39,7 +39,7 @@ Hazır bir modeli fine-tune etmek yerine, Türkçe eklemeli yapıya uygun özel 
 
 ## Bağlantılar
 - **Kaynak Kod & Raporlar:** https://github.com/BerkCpro/turkce-llm-124m
-- **Canlı Demo (Ücretsiz CPU Space):** https://huggingface.co/spaces/BerkCpro/turkce-llm-124m
+- **Canlı Demo (Ücretsiz HF Space):** https://huggingface.co/spaces/BerkCpro/turkce-llm-124m
 
 ## Veri Kaynakları & Lisans Notu
 Pretraining verisi `HuggingFaceFW/fineweb-2` (ODC-By 1.0) ve `wikimedia/wikipedia` (CC BY-SA 4.0) Türkçe alt kümelerinden hazırlanmıştır. Geliştirme sürecinde mimari kararlar, veri/donanım doğrulamaları ve deneyler doğrudan yönetilerek AI-assisted coding araçlarından yararlanılmıştır.

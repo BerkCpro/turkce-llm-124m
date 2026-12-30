@@ -1,9 +1,9 @@
-"""Türkçe 124M LLM — Ücretsiz Hugging Face Spaces Gradio Canlı Demo.
+"""Türkçe 124M LLM — Ücretsiz Hugging Face Spaces (ZeroGPU / CPU) Gradio Canlı Demo.
 
-Çalıştırma (lokal veya HF Spaces):
-  - Varsayılan olarak `HF_MODEL_REPO` (veya yerel `checkpoints/sft_124m/sft_best.pt`) yükler.
-  - Ücretsiz HF Spaces CPU üzerinde KV-cache ile akıcı yanıt verir.
-  - `<tool>calc(...)</tool>`, `<tool>tarih()`, `<tool>saat()` araçlarını güvenli AST ile çalıştırır.
+ZeroGPU uyumluluğu:
+- Başlangıçta CUDA başlatılmaz; model CPU'da belleğe alınır.
+- `@spaces.GPU(duration=30)` çağrısında GPU'ya taşınıp KV-cache ile milisaniyeler içinde yanıt üretir.
+- Yerelde `spaces` paketi yoksa otomatik CPU/CUDA fallback ile sorunsuz çalışır.
 """
 
 from __future__ import annotations
@@ -16,6 +16,15 @@ import gradio as gr
 import torch
 
 from src.inference import TurkishChatEngine
+
+try:
+    import spaces
+
+    gpu_decorator = spaces.GPU(duration=30)
+except ImportError:
+    def gpu_decorator(fn):
+        return fn
+
 
 DEFAULT_REPO = os.environ.get("HF_MODEL_REPO", "BerkCpro/turkce-llm-124m")
 DEFAULT_FILENAME = os.environ.get("HF_MODEL_FILE", "sft_best.pt")
@@ -35,15 +44,16 @@ def resolve_checkpoint() -> Path:
 ENGINE: TurkishChatEngine | None = None
 
 
-def get_engine() -> TurkishChatEngine:
+def get_engine_cpu() -> TurkishChatEngine:
     global ENGINE
     if ENGINE is None:
         ckpt = resolve_checkpoint()
-        dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float32
-        ENGINE = TurkishChatEngine(ckpt, tokenizer_path="tokenizer/tokenizer.json", dtype=dtype)
+        # ZeroGPU kuralı: startup / ana süreçte CUDA başlatılmaz, CPU'da yüklenir
+        ENGINE = TurkishChatEngine(ckpt, tokenizer_path="tokenizer/tokenizer.json", device="cpu")
     return ENGINE
 
 
+@gpu_decorator
 def respond(
     message: str,
     chat_history: list[dict[str, str]],
@@ -56,7 +66,15 @@ def respond(
     if not message.strip():
         return "", chat_history
 
-    engine = get_engine()
+    engine = get_engine_cpu()
+    target_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if engine.device != target_device:
+        engine.device = target_device
+        if target_device.type == "cuda" and torch.cuda.is_bf16_supported():
+            engine.model = engine.model.to(device=target_device, dtype=torch.bfloat16)
+        else:
+            engine.model = engine.model.to(device=target_device)
+
     history_msgs = []
     for item in chat_history[-6:]:
         role = item.get("role")
@@ -89,17 +107,18 @@ def respond(
 def build_demo() -> gr.Blocks:
     with gr.Blocks(title="Türkçe 124M LLM — Canlı Demo") as demo:
         gr.Markdown(
-            "# 🇹🇷 Türkçe 124M LLM (Sıfırdan Pretraining + SFT + Tool Calling)\n"
+            "# Türkçe 124M LLM (Sıfırdan Pretraining + SFT + Tool Calling)\n"
             "124.28M parametre Llama tarzı Decoder-only Transformer (`RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`, `KV-cache`), "
             "custom `32,768` Türkçe BPE tokenizer (`1.748 tok/kelime`), `2.50B` Türkçe token üzerinde sıfırdan eğitildi.\n\n"
             "> *Not: 124M küçük ölçekli eğitim amaçlı bir modeldir; temel sohbet ve hesap makinesi (`calc`) / `tarih` / `saat` "
-            "araçları için uygundur, karmaşık olgusal sorularda halüsinasyon yapabilir.*"
+            "araçları için uygundur, ayrıntılı olgusal sorularda halüsinasyon yapabilir.*"
         )
 
         cb_kwargs = {"height": 420, "label": "Sohbet"}
         if "type" in inspect.signature(gr.Chatbot.__init__).parameters:
             cb_kwargs["type"] = "messages"
         chatbot = gr.Chatbot(**cb_kwargs)
+
         with gr.Row():
             msg = gr.Textbox(placeholder="Bir şey sor (ör. 'Merhaba', '47 ile 89'u topla', 'Bugünün tarihi nedir?')", scale=5)
             send = gr.Button("Gönder", variant="primary", scale=1)
@@ -107,7 +126,7 @@ def build_demo() -> gr.Blocks:
 
         with gr.Accordion("Üretim Ayarları (Decoding & Tool Calling)", open=False):
             with gr.Row():
-                temperature = gr.Slider(0.0, 1.2, value=0.5, step=0.05, label="Temperature")
+                temperature = gr.Slider(0.0, 1.2, value=0.45, step=0.05, label="Temperature")
                 top_p = gr.Slider(0.5, 1.0, value=0.9, step=0.05, label="Top-p")
                 repetition_penalty = gr.Slider(1.0, 1.5, value=1.15, step=0.05, label="Repetition Penalty")
                 max_new_tokens = gr.Slider(32, 256, value=128, step=16, label="Max New Tokens")
@@ -115,10 +134,10 @@ def build_demo() -> gr.Blocks:
 
         gr.Examples(
             examples=[
-                ["Merhaba, sen kimsin?"],
+                ["Merhaba, nasılsın?"],
                 ["Türkiye'nin başkenti neresidir?"],
                 ["47 ile 89'u topla."],
-                ["(15 + 25) * 4 kaç eder?"],
+                ["(15 + 25) * 4 işleminin sonucu kaçtır?"],
                 ["Bugünün tarihi nedir?"],
                 ["Yapay zekâ nedir? Kısaca açıkla."],
             ],
