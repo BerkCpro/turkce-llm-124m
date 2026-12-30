@@ -21,9 +21,32 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from huggingface_hub import HfApi, get_token, hf_hub_download
+
+
+def retry_hf(label: str, fn, attempts: int = 8, delay: float = 2.0):
+    """Windows/ISP geçici TLS [WinError 10054] kopmalarında oturumu yenileyip tekrar dener."""
+    last_exc = None
+    for i in range(1, attempts + 1):
+        try:
+            return fn()
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc)
+            if "401" in msg or "403" in msg:
+                raise
+            print(f"  [Tekrar {i}/{attempts}] {label}: {type(exc).__name__} ({msg[:100]})", flush=True)
+            try:
+                from huggingface_hub.utils._http import close_session
+
+                close_session()
+            except Exception:
+                pass
+            time.sleep(delay * min(i, 4))
+    raise last_exc
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -72,37 +95,49 @@ def main() -> None:
     # 1) sft_best.pt dosyasını private ckpt reposundan indir -> public model reposuna koy
     print(f"[1/2] {args.ckpt_repo}/sft/sft_best.pt indiriliyor...", flush=True)
     sft_local = Path(
-        hf_hub_download(
-            repo_id=args.ckpt_repo,
-            repo_type="model",
-            filename="sft/sft_best.pt",
-            token=token,
+        retry_hf(
+            "download sft_best.pt",
+            lambda: hf_hub_download(
+                repo_id=args.ckpt_repo,
+                repo_type="model",
+                filename="sft/sft_best.pt",
+                token=token,
+            ),
         )
     )
     print(f"  -> indi: {sft_local} ({sft_local.stat().st_size / 1e6:.1f} MB)", flush=True)
 
-    api.create_repo(repo_id=args.public_model_repo, repo_type="model", private=False, exist_ok=True)
+    retry_hf(
+        "create_repo model",
+        lambda: api.create_repo(repo_id=args.public_model_repo, repo_type="model", private=False, exist_ok=True),
+    )
     for local_file, remote_name in [
         (sft_local, "sft_best.pt"),
         (ROOT_DIR / "tokenizer/tokenizer.json", "tokenizer.json"),
         (ROOT_DIR / "configs/model_124m.json", "model_124m.json"),
     ]:
         print(f"  -> Public model yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
-        api.upload_file(
-            path_or_fileobj=str(local_file),
-            path_in_repo=remote_name,
-            repo_id=args.public_model_repo,
-            repo_type="model",
+        retry_hf(
+            f"upload {remote_name}",
+            lambda lf=local_file, rn=remote_name: api.upload_file(
+                path_or_fileobj=str(lf),
+                path_in_repo=rn,
+                repo_id=args.public_model_repo,
+                repo_type="model",
+            ),
         )
 
     # 2) Ücretsiz CPU Gradio HF Space oluştur ve dosyaları paketleyip yükle
     print(f"\n[2/2] HF Space hazırlanıyor: https://huggingface.co/spaces/{args.space_repo}", flush=True)
-    api.create_repo(
-        repo_id=args.space_repo,
-        repo_type="space",
-        space_sdk="gradio",
-        private=False,
-        exist_ok=True,
+    retry_hf(
+        "create_repo space",
+        lambda: api.create_repo(
+            repo_id=args.space_repo,
+            repo_type="space",
+            space_sdk="gradio",
+            private=False,
+            exist_ok=True,
+        ),
     )
 
     stage_dir = Path(tempfile.mkdtemp(prefix="hf_space_stage_"))
@@ -116,10 +151,13 @@ def main() -> None:
         (stage_dir / "tokenizer").mkdir()
         shutil.copy2(ROOT_DIR / "tokenizer/tokenizer.json", stage_dir / "tokenizer/tokenizer.json")
 
-        api.upload_folder(
-            folder_path=str(stage_dir),
-            repo_id=args.space_repo,
-            repo_type="space",
+        retry_hf(
+            "upload_folder space",
+            lambda: api.upload_folder(
+                folder_path=str(stage_dir),
+                repo_id=args.space_repo,
+                repo_type="space",
+            ),
         )
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)
