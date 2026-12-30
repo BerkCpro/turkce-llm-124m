@@ -52,7 +52,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 SPACE_README = """---
 title: Türkçe 124M LLM
-emoji: 🇹🇷
+emoji: 🚀
 colorFrom: red
 colorTo: blue
 sdk: gradio
