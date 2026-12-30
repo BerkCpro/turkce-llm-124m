@@ -110,13 +110,13 @@ def respond(
 
 
 def build_demo() -> gr.Blocks:
-    with gr.Blocks(title="Türkçe 124M LLM — Canlı Demo") as demo:
+    with gr.Blocks(title="BerkLM — Türkçe 124M LLM") as demo:
         gr.Markdown(
-            "# Türkçe 124M LLM (Sıfırdan Pretraining + SFT + Tool Calling)\n"
+            "# BerkLM — Türkçe 124M LLM (Pretraining + SFT + Tool Calling)\n"
             "124.28M parametre Llama tarzı Decoder-only Transformer (`RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`, `KV-cache`), "
             "custom `32,768` Türkçe BPE tokenizer (`1.748 tok/kelime`), `2.50B` Türkçe token üzerinde sıfırdan eğitildi.\n\n"
             "> *Not: 124M küçük ölçekli eğitim amaçlı bir modeldir; temel sohbet ve hesap makinesi (`calc`) / `tarih` / `saat` "
-            "araçları için uygundur, ayrıntılı olgusal sorularda halüsinasyon yapabilir.*"
+            "araçları için uygundur, ayrıntılı olgusal veya gelecek tarihli sorularda halüsinasyon yapabilir.*"
         )
 
         cb_kwargs = {"height": 420, "label": "Sohbet"}
@@ -141,11 +141,11 @@ def build_demo() -> gr.Blocks:
         gr.Examples(
             examples=[
                 ["Merhaba, nasılsın?"],
+                ["Sen kimsin ve neler yapabilirsin?"],
                 ["Türkiye'nin başkenti neresidir?"],
                 ["47 ile 89'u topla."],
-                ["(15 + 25) * 4 işleminin sonucu kaçtır?"],
+                ["(18 * 10) + 76 / 19"],
                 ["Bugünün tarihi nedir?"],
-                ["Yapay zekâ nedir? Kısaca açıkla."],
             ],
             inputs=msg,
         )

@@ -65,22 +65,24 @@ Sıfırdan geliştirilmiş Türkçe decoder-only Transformer (**124.28M** parame
 - **Veri:** `TFLai/Turkish-Alpaca` + `serhatkagans/turkish-chat-sft-v4` (`thinking=False, tools=None`) + temel Türkçe sohbet çekirdeği + `2,500` sentetik Türkçe `<tool>calc(...)</tool>` / `tarih()` / `saat()` örneği.
 - **Masking:** Yalnızca asistan cevabı, `<tool>...</tool>` çağrısı ve `<|end|>` token'ından loss hesaplanır; `<|system|>`, `<|user|>` ve runtime tarafından enjekte edilen `<result>...</result>` aralığı `-100` ile maskelenir.
 
-### Base vs SFT (+ Tool Calling) Karşılaştırması
-| Kategori | Soru | Base Model (Tamamlama) | SFT + Tool Calling |
+### Base vs SFT v2 (`BerkLM` + Tool Calling) Karşılaştırması
+| Kategori | Soru | Base Model (Tamamlama) | SFT v2 (`BerkLM` + Tool Calling) |
 | --- | --- | --- | --- |
-| Selamlaşma | `Merhaba, nasılsın?` | Forum metni devamı | `Selam! Bugün sana nasıl yardımcı olabilirim?` |
-| Bilgi | `Türkiye'nin başkenti neresidir?` | `1980'lerin başında...` | `Türkiye'nin başkenti Ankara'dır` |
-| Bilgi | `Cumhuriyet ne zaman ilan edildi?` | `1960'lı yıllarda...` | `Cumhuriyet 1923'te ilan edildi.` |
-| Açıklama | `Yapay zekâ nedir?` | `Amazon... Bing'in kurucusu Alexa...` | `Yapay zekâ (YZ), insan zekası veya makine öğrenimi gibi çeşitli şekillerde çalışan bilgisayar sistemlerinin geliştirilmesinde kullanılan bilgisayar bilimi alanıdır.` |
-| Tool: Toplama | `47 ile 89'u topla.` | `212.500'den fazla...` | `calc(47 + 89)` → `136` → `Hesaplama sonucu: 136.` |
-| Tool: Çarpma | `256 * 14 kaç eder?` | — | `calc(256 * 14)` → `3584` → `İşlemin sonucu 3584.` |
-| Tool: Bileşik | `(15 + 25) * 4 kaçtır?` | `işlemin gerçekleştiği tarih...` | `calc((15 + 25) * 4)` → `160` → `Hesaplama sonucu: 160.` |
-| Tool: Tarih | `Bugünün tarihi nedir?` | `1930'lu yıllarda...` | `tarih()` → `30 Aralık 2026, Çarşamba` → `Bugün 30 Aralık 2026, Çarşamba.` |
+| Selamlaşma | `Merhaba, nasılsın?` | Döviz piyasası haber devamı | `Merhaba! Sana nasıl yardımcı olabilirim?` |
+| Kimlik | `Sen kimsin ve neler yapabilirsin?` | Röportaj metni devamı | `Ben BerkLM — sıfırdan Türkçe verilerle eğitilmiş 124 milyon parametreli bir Türkçe dil modeliyim.` |
+| Bilgi | `Türkiye'nin başkenti neresidir?` | `Ankara, 1974 yılında kurulmuştur...` | `Türkiye'nin başkenti Ankara'dır.` |
+| Bilgi | `Cumhuriyet ne zaman ilan edildi?` | `19 Mayıs 2021 Cumartesi...` | `Türkiye Cumhuriyeti 1923'te ilan edildi.` |
+| Açıklama | `Yapay zekâ nedir? Kısaca açıkla.` | `Dijital pazarlama stratejinizi...` | `Yapay zekâ (YZ), bilgisayarların insan benzeri düşünebilen ve hareket edebilen bilgisayarlara denir.` |
+| Tool: Toplama | `47 ile 89'u topla.` | `102-58, 132-69...` | `calc(47 + 89)` → `136` → `Cevap 136.` |
+| Tool: Çarpma | `125 çarpı 8 kaç eder?` | `5.6 milyon dolar yatırım...` | `calc(125 * 8)` → `1000` → `İşlemin sonucu 1000.` |
+| Tool: Karmaşık | `(15 + 25) * 4 işleminin sonucu kaçtır?` | `15 -30 = 3600...` | `calc((15 + 25) * 4)` → `160` → `Cevap 160.` |
+| Tool: 4-Sayılı | `(18 * 10) + 76 / 19` | `3- İşverenin...` | `calc((18 * 10) + 76 / 19)` → `184` → `Sonuç 184.` |
+| Tool: Tarih | `Bugünün tarihi nedir?` | `1915'te İngiltere'de...` | `tarih()` → `30 Aralık 2026, Çarşamba` → `Bugün 30 Aralık 2026, Çarşamba.` |
 
 ### Dürüst Başarısızlık Analizi & Sınırlılıklar (124M Ölçeği)
-- **Olgusal / sayısal halüsinasyon:** *"Su kaç derecede kaynar?"* sorusuna `170-180 derece` gibi yanlış fiziksel değer üretebiliyor (124M parametre hafıza sınırı).
-- **Zamansal halüsinasyon:** *"2040 Dünya Kupası'nı hangi ülke kazandı?"* gibi gelecek tarihli sorularda bilmediğini söylemek yerine tarih uydurabiliyor.
-- **Kimlik tutarlılığı:** SFT karışımında kimlik örneklerinin oranı düşük (~%0.3) kaldığı için *"Sen kimsin?"* varyasyonlarında zaman zaman genel sohbet tonuna kayabiliyor.
+- **Kısmi olgusal hata:** *"Su kaç derecede kaynar ve donar?"* sorusunda `sft_v2` kaynamayı doğru (`100°C`) veriyor ancak donma sıcaklığını hâlâ yanlış üretebiliyor.
+- **Zamansal halüsinasyon:** *"2040 Dünya Kupası'nı hangi ülke kazandı?"* gibi gelecek tarihli sorularda model bilmediğini söylemek yerine ülke listesi uydurabiliyor.
+- **Çok turlu sohbet sınırı:** Demo arayüzünde varsayılan olarak her soru bağımsız (tek turlu) gönderilir; çok turlu bağlam ayarlardan açılabilir.
 
 ---
 

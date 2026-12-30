@@ -13,7 +13,7 @@ tags:
 - pytorch
 ---
 
-# Türkçe 124M LLM
+# BerkLM — Türkçe 124M LLM
 
 Sıfırdan PyTorch ile eğitilmiş, **124.28M** parametreli Türkçe decoder-only dil modeli (Pretraining + SFT + basit araç çağrısı).
 
