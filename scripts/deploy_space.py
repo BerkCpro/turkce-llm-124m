@@ -1,0 +1,134 @@
+"""Ücretsiz Hugging Face Spaces Canlı Demo + Public Model Yayınlama Script'i.
+
+Ne yapar?
+1. Private `BerkCpro/turkce-llm-124m-ckpt` reposundaki `sft/sft_best.pt` dosyasını indirir
+   ve temiz public `BerkCpro/turkce-llm-124m` model reposuna (`sft_best.pt`, `tokenizer.json`,
+   `model_124m.json`) kopyalar (böylece public Space gizli token gerektirmeden çalışır!).
+2. `https://huggingface.co/spaces/BerkCpro/turkce-llm-124m` Gradio Space'ini oluşturur
+   ve `app.py`, `src/`, `configs/model_124m.json`, `tokenizer/tokenizer.json`, Space
+   `requirements.txt` + `README.md` dosyalarını yükler.
+
+Kullanım:
+  $env:PYTHONNOUSERSITE="1"
+  $env:HF_TOKEN="hf_..."
+  python -u scripts/deploy_space.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from huggingface_hub import HfApi, get_token, hf_hub_download
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+SPACE_README = """---
+title: Türkçe 124M LLM
+emoji: 🇹🇷
+colorFrom: red
+colorTo: blue
+sdk: gradio
+sdk_version: 5.29.0
+app_file: app.py
+pinned: false
+---
+
+# Türkçe 124M LLM — Canlı Demo
+
+Sıfırdan `2.50B` Türkçe token üzerinde eğitilmiş (`best_val_loss=3.4818`, `ppl=32.52`), ardından SFT + güvenli AST tool calling (`calc`, `tarih`, `saat`) kazandırılmış `124.28M` parametreli Türkçe dil modeli.
+
+- **Kod & Rapor:** https://github.com/BerkCpro/turkce-llm-124m
+"""
+
+SPACE_REQUIREMENTS = """torch>=2.4.0
+tokenizers>=0.20.0
+huggingface_hub>=0.25.0
+numpy>=1.26.0
+gradio>=5.20.0,<6.0.0
+"""
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    parser = argparse.ArgumentParser(description="SFT modelini public HF Model + ücretsiz HF Space'e yayınla")
+    parser.add_argument("--ckpt-repo", default="BerkCpro/turkce-llm-124m-ckpt", help="Private checkpoint reposu")
+    parser.add_argument("--public-model-repo", default="BerkCpro/turkce-llm-124m", help="Public final model reposu")
+    parser.add_argument("--space-repo", default="BerkCpro/turkce-llm-124m", help="Ücretsiz HF Space adı")
+    args = parser.parse_args()
+
+    token = (os.environ.get("HF_TOKEN") or get_token() or "").strip()
+    if not token:
+        raise SystemExit("HF_TOKEN bulunamadı! Önce `$env:HF_TOKEN='hf_...'` ayarlayın.")
+
+    api = HfApi(token=token)
+
+    # 1) sft_best.pt dosyasını private ckpt reposundan indir -> public model reposuna koy
+    print(f"[1/2] {args.ckpt_repo}/sft/sft_best.pt indiriliyor...", flush=True)
+    sft_local = Path(
+        hf_hub_download(
+            repo_id=args.ckpt_repo,
+            repo_type="model",
+            filename="sft/sft_best.pt",
+            token=token,
+        )
+    )
+    print(f"  -> indi: {sft_local} ({sft_local.stat().st_size / 1e6:.1f} MB)", flush=True)
+
+    api.create_repo(repo_id=args.public_model_repo, repo_type="model", private=False, exist_ok=True)
+    for local_file, remote_name in [
+        (sft_local, "sft_best.pt"),
+        (ROOT_DIR / "tokenizer/tokenizer.json", "tokenizer.json"),
+        (ROOT_DIR / "configs/model_124m.json", "model_124m.json"),
+    ]:
+        print(f"  -> Public model yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
+        api.upload_file(
+            path_or_fileobj=str(local_file),
+            path_in_repo=remote_name,
+            repo_id=args.public_model_repo,
+            repo_type="model",
+        )
+
+    # 2) Ücretsiz CPU Gradio HF Space oluştur ve dosyaları paketleyip yükle
+    print(f"\n[2/2] HF Space hazırlanıyor: https://huggingface.co/spaces/{args.space_repo}", flush=True)
+    api.create_repo(
+        repo_id=args.space_repo,
+        repo_type="space",
+        space_sdk="gradio",
+        private=False,
+        exist_ok=True,
+    )
+
+    stage_dir = Path(tempfile.mkdtemp(prefix="hf_space_stage_"))
+    try:
+        (stage_dir / "README.md").write_text(SPACE_README, encoding="utf-8")
+        (stage_dir / "requirements.txt").write_text(SPACE_REQUIREMENTS, encoding="utf-8")
+        shutil.copy2(ROOT_DIR / "app.py", stage_dir / "app.py")
+        shutil.copytree(ROOT_DIR / "src", stage_dir / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        (stage_dir / "configs").mkdir()
+        shutil.copy2(ROOT_DIR / "configs/model_124m.json", stage_dir / "configs/model_124m.json")
+        (stage_dir / "tokenizer").mkdir()
+        shutil.copy2(ROOT_DIR / "tokenizer/tokenizer.json", stage_dir / "tokenizer/tokenizer.json")
+
+        api.upload_folder(
+            folder_path=str(stage_dir),
+            repo_id=args.space_repo,
+            repo_type="space",
+        )
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    print("\nYAYINLANDI! 🎉")
+    print(f"• Public Model : https://huggingface.co/{args.public_model_repo}")
+    print(f"• Canlı Demo   : https://huggingface.co/spaces/{args.space_repo}")
+    print("(Space ilk kez ~2–3 dk içinde build olup otomatik açılır.)")
+
+
+if __name__ == "__main__":
+    main()

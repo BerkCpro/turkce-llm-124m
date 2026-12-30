@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
 
@@ -16,8 +17,8 @@ import torch
 
 from src.inference import TurkishChatEngine
 
-DEFAULT_REPO = os.environ.get("HF_MODEL_REPO", "BerkCpro/turkce-llm-124m-ckpt")
-DEFAULT_FILENAME = os.environ.get("HF_MODEL_FILE", "sft/sft_best.pt")
+DEFAULT_REPO = os.environ.get("HF_MODEL_REPO", "BerkCpro/turkce-llm-124m")
+DEFAULT_FILENAME = os.environ.get("HF_MODEL_FILE", "sft_best.pt")
 LOCAL_CKPT = Path(os.environ.get("LOCAL_CKPT", "checkpoints/sft_124m/sft_best.pt"))
 
 
@@ -95,7 +96,10 @@ def build_demo() -> gr.Blocks:
             "araçları için uygundur, karmaşık olgusal sorularda halüsinasyon yapabilir.*"
         )
 
-        chatbot = gr.Chatbot(height=420, label="Sohbet")
+        cb_kwargs = {"height": 420, "label": "Sohbet"}
+        if "type" in inspect.signature(gr.Chatbot.__init__).parameters:
+            cb_kwargs["type"] = "messages"
+        chatbot = gr.Chatbot(**cb_kwargs)
         with gr.Row():
             msg = gr.Textbox(placeholder="Bir şey sor (ör. 'Merhaba', '47 ile 89'u topla', 'Bugünün tarihi nedir?')", scale=5)
             send = gr.Button("Gönder", variant="primary", scale=1)
