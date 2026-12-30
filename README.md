@@ -1,5 +1,7 @@
 # Türkçe 124M LLM (Pretraining + SFT + Tool Calling)
 
+**Canlı Demo:** [Hugging Face Space (Ücretsiz CPU)](https://huggingface.co/spaces/BerkCpro/turkce-llm-124m) · **Model Ağırlıkları:** [Hugging Face Model](https://huggingface.co/BerkCpro/turkce-llm-124m)
+
 Sıfırdan geliştirilmiş Türkçe decoder-only Transformer (**124.28M** parametre, modern Llama tarzı mimari: `RMSNorm`, `RoPE`, `SwiGLU`, `SDPA`, `KV-cache`), özel Türkçe Byte-Level BPE tokenizer (`vocab_size=32,768`), `2.50B` token binary `uint16` shard pipeline'ı, kesintisiz çapraz-GPU pretraining, assistant-only loss masking'li SFT ve güvenli AST tabanlı minimal tool calling (`calc`, `tarih`, `saat`).
 
 ## Öne Çıkan Sonuçlar

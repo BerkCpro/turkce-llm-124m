@@ -84,6 +84,7 @@ def main() -> None:
     parser.add_argument("--public-model-repo", default="BerkCpro/turkce-llm-124m", help="Public final model reposu")
     parser.add_argument("--space-repo", default="BerkCpro/turkce-llm-124m", help="Ücretsiz HF Space adı")
     parser.add_argument("--space-only", action="store_true", help="Model zaten yüklüyse sadece Space dosyalarını yükle")
+    parser.add_argument("--model-card-only", action="store_true", help="Sadece MODEL_CARD.md -> public model README.md yükle")
     args = parser.parse_args()
 
     token = (os.environ.get("HF_TOKEN") or get_token() or "").strip()
@@ -91,6 +92,23 @@ def main() -> None:
         raise SystemExit("HF_TOKEN bulunamadı! Önce `$env:HF_TOKEN='hf_...'` ayarlayın.")
 
     api = HfApi(token=token)
+
+    model_card = ROOT_DIR / "MODEL_CARD.md"
+    if args.model_card_only:
+        if not model_card.exists():
+            raise FileNotFoundError(f"Bulunamadı: {model_card}")
+        print(f"Yükleniyor: MODEL_CARD.md -> {args.public_model_repo}/README.md", flush=True)
+        retry_hf(
+            "upload model README.md",
+            lambda: api.upload_file(
+                path_or_fileobj=str(model_card),
+                path_in_repo="README.md",
+                repo_id=args.public_model_repo,
+                repo_type="model",
+            ),
+        )
+        print(f"Model kartı güncellendi: https://huggingface.co/{args.public_model_repo}")
+        return
 
     if not args.space_only:
         # 1) sft_best.pt dosyasını private ckpt reposundan indir -> public model reposuna koy
@@ -116,6 +134,7 @@ def main() -> None:
             (sft_local, "sft_best.pt"),
             (ROOT_DIR / "tokenizer/tokenizer.json", "tokenizer.json"),
             (ROOT_DIR / "configs/model_124m.json", "model_124m.json"),
+            (model_card, "README.md"),
         ]:
             print(f"  -> Public model yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
             retry_hf(
