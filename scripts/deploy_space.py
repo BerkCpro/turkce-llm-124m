@@ -85,6 +85,11 @@ def main() -> None:
     parser.add_argument("--space-repo", default="BerkCpro/turkce-llm-124m", help="Ücretsiz HF Space adı")
     parser.add_argument("--space-only", action="store_true", help="Model zaten yüklüyse sadece Space dosyalarını yükle")
     parser.add_argument("--model-card-only", action="store_true", help="Sadece MODEL_CARD.md -> public model README.md yükle")
+    parser.add_argument(
+        "--enable-tracking",
+        action="store_true",
+        help="HF indirme sayacı için library_name: pytorch + config.json + pytorch_model.bin ekle",
+    )
     args = parser.parse_args()
 
     token = (os.environ.get("HF_TOKEN") or get_token() or "").strip()
@@ -94,6 +99,37 @@ def main() -> None:
     api = HfApi(token=token)
 
     model_card = ROOT_DIR / "MODEL_CARD.md"
+    if args.enable_tracking:
+        print(f"HF indirme sayacı etkinleştiriliyor -> {args.public_model_repo}", flush=True)
+        sft_local = Path(
+            retry_hf(
+                "download sft_best.pt",
+                lambda: hf_hub_download(
+                    repo_id=args.public_model_repo,
+                    repo_type="model",
+                    filename="sft_best.pt",
+                    token=token,
+                ),
+            )
+        )
+        for local_file, remote_name in [
+            (model_card, "README.md"),
+            (ROOT_DIR / "configs/model_124m.json", "config.json"),
+            (sft_local, "pytorch_model.bin"),
+        ]:
+            print(f"  -> Yükleniyor: {args.public_model_repo}/{remote_name}", flush=True)
+            retry_hf(
+                f"upload {remote_name}",
+                lambda lf=local_file, rn=remote_name: api.upload_file(
+                    path_or_fileobj=str(lf),
+                    path_in_repo=rn,
+                    repo_id=args.public_model_repo,
+                    repo_type="model",
+                ),
+            )
+        print(f"Hazır! İndirme takibi aktif: https://huggingface.co/{args.public_model_repo}")
+        return
+
     if args.model_card_only:
         if not model_card.exists():
             raise FileNotFoundError(f"Bulunamadı: {model_card}")

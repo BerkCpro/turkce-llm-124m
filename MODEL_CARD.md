@@ -2,6 +2,7 @@
 language:
 - tr
 license: mit
+library_name: pytorch
 tags:
 - turkish
 - llm
