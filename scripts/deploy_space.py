@@ -72,7 +72,6 @@ SPACE_REQUIREMENTS = """torch>=2.4.0
 tokenizers>=0.20.0
 huggingface_hub>=0.25.0
 numpy>=1.26.0
-gradio>=5.20.0,<6.0.0
 """
 
 

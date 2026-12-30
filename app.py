@@ -134,4 +134,8 @@ def build_demo() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build_demo().launch()
+    demo = build_demo()
+    launch_kwargs = {}
+    if "ssr_mode" in inspect.signature(demo.launch).parameters:
+        launch_kwargs["ssr_mode"] = False
+    demo.launch(**launch_kwargs)
