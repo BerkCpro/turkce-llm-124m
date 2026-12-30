@@ -133,7 +133,7 @@ def build_demo() -> gr.Blocks:
             with gr.Row():
                 temperature = gr.Slider(0.0, 1.2, value=0.45, step=0.05, label="Temperature")
                 top_p = gr.Slider(0.5, 1.0, value=0.9, step=0.05, label="Top-p")
-                repetition_penalty = gr.Slider(1.0, 1.5, value=1.15, step=0.05, label="Repetition Penalty")
+                repetition_penalty = gr.Slider(1.0, 1.5, value=1.20, step=0.05, label="Repetition Penalty")
                 max_new_tokens = gr.Slider(32, 256, value=128, step=16, label="Max New Tokens")
                 enable_tools = gr.Checkbox(value=True, label="Tool Calling (calc / tarih / saat)")
                 keep_history = gr.Checkbox(value=False, label="Çok turlu bağlamı koru (deneysel)")
